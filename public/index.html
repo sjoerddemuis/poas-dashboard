@@ -3411,7 +3411,7 @@ window.__kernLoad=function(){
       +'<div class="mtbl"><div class="mtscroll"><table><thead>'+th+'</thead><tbody>'+totRow+body+'</tbody></table></div>'
       +(MK.note?'<div class="mnote">'+esc(MK.note)+'</div>':'')+'</div>')
       : ('<div class="knchartwrap"><div class="kncharthd">Marktaandeel via verkoopgroei</div><div class="knchartsub">Nog geen periodes in dit tijdvak — voeg in je sheet minstens twee datumrijen toe of verruim het tijdvak.</div>'+ctrls+'</div>');
-    c.innerHTML = chartBlock + inputPanel();
+    c.innerHTML = chartBlock;   // metingen-tabel bewust niet getoond (staat in de sheet)
     if(P)drawChart(series);
   }
   async function fetchMarket(fresh){
