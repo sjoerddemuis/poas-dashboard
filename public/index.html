@@ -3521,7 +3521,7 @@ window.__kernLoad=function(){
   let ST={gnl:28,gde:38,fr:7000,vk:30,mnl:60.9,mde:62.1,mfr:59.1};
   const eur=n=>"€ "+Math.round(n).toLocaleString("nl-NL");
   function period(){ const n=new Date(); const jan=n.getMonth()===0; return { Y: jan?n.getFullYear()-1:n.getFullYear(), L: jan?11:n.getMonth()-1 }; } // L = laatste afgesloten maand
-  function data(){ try{ return (typeof DATA!=="undefined"&&DATA)?DATA:null; }catch(e){ return null; } }
+  function data(){ try{ return (typeof DATA!=="undefined"&&DATA&&DATA.NL&&DATA.NL.m&&DATA.NL.m.length)?DATA:null; }catch(e){ return null; } } // DATA start als {} tot Metorik geladen is
   function row(s,y,m){ const D=data(); if(!D||!D[s]||!D[s].m)return null; const lab=MAB[m]+" '"+String(y).slice(2); return D[s].m.find(r=>r[0]===lab)||null; }
   function net(s,y,m){ if(s==="MP") return (MPV[y]||[])[m]||0; const r=row(s,y,m); return r?(+r[1]||0):0; }
   function prof(s,y,m){ if(s==="MP")return 0; const r=row(s,y,m); return r?((+r[1]||0)-(+r[2]||0)-(+r[4]||0)-(+r[5]||0)-(+r[6]||0)-(+r[7]||0)-(+r[8]||0)):0; }
