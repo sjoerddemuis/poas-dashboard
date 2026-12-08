@@ -3514,10 +3514,12 @@ window.__kernLoad=function(){
   const MAB=["Jan","Feb","Mrt","Apr","Mei","Jun","Jul","Aug","Sep","Okt","Nov","Dec"];
   const MND=["jan","feb","mrt","apr","mei","jun","jul","aug","sep","okt","nov","dec"];
   const MPV={2025:[0,0,0,0,0,0,143,19070,14690,11788,14008,10657],2026:[4833,0,0,0,0,0,0,0,0,0,0,0]}; // marketplaces: geen Metorik, sinds feb 2026 uit
-  const SHOPS=["NL","DE","FR","EU","MP"];
+  const SHOPS=["NL","DE","FR","EU","MP"], PICK=["NL","DE","FR","EU"];
+  const NAMES={NL:"NL",DE:"DE",FR:"FR",EU:"EU (Ronada.eu)",MP:"MP"};
   const REF={NL:2.0,DE:3.2,FR:2.0,EU:2.0}, OPC={NL:13500,DE:7900,FR:300,EU:0};
   const PRESETS={voorzichtig:{gnl:18,gde:28,fr:5000},basis:{gnl:28,gde:38,fr:7000},optimistisch:{gnl:38,gde:48,fr:9000}};
-  let scInit=false, scChart=null, waitT=null;
+  let scInit=false, scChart=null, waitT=null, SEL="ALL";
+  try{ const s=localStorage.getItem("scSel"); if(s&&(s==="ALL"||PICK.includes(s)))SEL=s; }catch(e){}
   let ST={gnl:28,gde:38,fr:7000,vk:30,mnl:60.9,mde:62.1,mfr:59.1};
   const eur=n=>"€ "+Math.round(n).toLocaleString("nl-NL");
   function period(){ const n=new Date(); const jan=n.getMonth()===0; return { Y: jan?n.getFullYear()-1:n.getFullYear(), L: jan?11:n.getMonth()-1 }; } // L = laatste afgesloten maand
@@ -3526,72 +3528,75 @@ window.__kernLoad=function(){
   function net(s,y,m){ if(s==="MP") return (MPV[y]||[])[m]||0; const r=row(s,y,m); return r?(+r[1]||0):0; }
   function prof(s,y,m){ if(s==="MP")return 0; const r=row(s,y,m); return r?((+r[1]||0)-(+r[2]||0)-(+r[4]||0)-(+r[5]||0)-(+r[6]||0)-(+r[7]||0)-(+r[8]||0)):0; }
   function rangeLbl(L){ return L>=11?"":(L+1===11?"dec":MND[L+1]+"–dec"); }
-  function chg(now,then,y0){ if(!then)return ""; const p=(now-then)/then*100; const cls=p>=0?"up":"dn"; return '<span class="chg '+cls+'">'+(p>=0?"▲":"▼")+" "+Math.abs(p).toFixed(1)+"% vs "+y0+"</span>"; }
+  function chg(now,then,y0){ if(!then)return ""; const p=(now-then)/Math.abs(then)*100; const cls=p>=0?"up":"dn"; return '<span class="chg '+cls+'">'+(p>=0?"▲":"▼")+" "+Math.abs(p).toFixed(1)+"% vs "+y0+"</span>"; }
   function calc(){
     const P=period(), Y=P.Y, L=P.L, y0=Y-1;
     const VARM={NL:ST.mnl,DE:ST.mde,FR:ST.mfr,EU:ST.mfr};
-    const per={}; let jaaromzet=0, actWinst=0, projOm=0, projWinst=0, projNLDE=0, proj25NLDE=0, adProj=0, ad25=0, om25tot=0, w25=0;
-    const tot2025=MND.map((_,m)=>SHOPS.reduce((a,s)=>a+net(s,y0,m),0));
-    const tot2026=new Array(12).fill(0);
+    const per={}; let projNLDE=0, proj25NLDE=0, adProj=0, ad25=0;
     SHOPS.forEach(s=>{
-      let act=0, pr=0, om25=0;
+      let act=0, pr=0, om25=0, aw=0, pw=0, w25=0; const m25=[], m26=[];
       for(let m=0;m<12;m++){
-        om25+=net(s,y0,m); w25+=prof(s,y0,m);
+        const v25=net(s,y0,m); om25+=v25; w25+=prof(s,y0,m); m25.push(v25);
         let v;
-        if(m<=L){ v=net(s,Y,m); act+=v; actWinst+=prof(s,Y,m); }
+        if(m<=L){ v=net(s,Y,m); act+=v; aw+=prof(s,Y,m); }
         else{
           const sofar=net(s,Y,m);
-          const p = s==="NL"?net(s,y0,m)*(1+ST.gnl/100) : s==="DE"?net(s,y0,m)*(1+ST.gde/100) : s==="FR"?ST.fr : s==="EU"?net(s,Y,L) : 0;
+          const p = s==="NL"?v25*(1+ST.gnl/100) : s==="DE"?v25*(1+ST.gde/100) : s==="FR"?ST.fr : s==="EU"?net(s,Y,L) : 0;
           v=Math.max(p,sofar); pr+=v;
-          if(s!=="MP") projWinst+=v*((VARM[s]-REF[s]-ST.vk)/100);
-          if(s==="NL"||s==="DE"){ projNLDE+=v; proj25NLDE+=net(s,y0,m); adProj+=ST.vk/100*v-OPC[s]; ad25+=ST.vk/100*net(s,y0,m)-OPC[s]; }
+          if(s!=="MP") pw+=v*((VARM[s]-REF[s]-ST.vk)/100);
+          if(s==="NL"||s==="DE"){ projNLDE+=v; proj25NLDE+=v25; adProj+=ST.vk/100*v-OPC[s]; ad25+=ST.vk/100*v25-OPC[s]; }
         }
-        tot2026[m]+=v;
+        m26.push(v);
       }
-      om25tot+=om25; per[s]={omzet:act+pr, act, proj:pr, om25}; jaaromzet+=act+pr; projOm+=pr;
+      per[s]={omzet:act+pr, act, proj:pr, om25, winst:aw+pw, actW:aw, projW:pw, w25, m25, m26};
     });
-    const jaarwinst=actWinst+projWinst;
+    const sum=k=>SHOPS.reduce((a,s)=>a+per[s][k],0);
+    const tot={omzet:sum("omzet"),act:sum("act"),proj:sum("proj"),om25:sum("om25"),winst:sum("winst"),actW:sum("actW"),projW:sum("projW"),w25:sum("w25"),
+      m25:MND.map((_,m)=>SHOPS.reduce((a,s)=>a+per[s].m25[m],0)), m26:MND.map((_,m)=>SHOPS.reduce((a,s)=>a+per[s].m26[m],0))};
     const dOm=projNLDE-proj25NLDE, dAd=adProj-ad25;
-    return {Y,L,y0,per,jaaromzet,jaarwinst,marge:jaaromzet?jaarwinst/jaaromzet*100:0,projOm,projWinst,actWinst,roas:dAd>0?dOm/dAd:null,tot2025,tot2026,om25tot,w25};
+    return {Y,L,y0,per,tot,roas:dAd>0?dOm/dAd:null};
   }
   function render(){
     const out=document.getElementById("scout"); if(!out)return;
     if(!data()){ out.innerHTML='<div class="knloading">Metorik-cijfers laden…</div>'; clearTimeout(waitT); waitT=setTimeout(render,800); return; }
     const R=calc(), rl=rangeLbl(R.L), act="jan–"+MND[R.L];
+    const V = SEL==="ALL" ? R.tot : R.per[SEL];
+    const tag = SEL==="ALL" ? "" : ' <span style="color:var(--mute);font-weight:600">· '+NAMES[SEL]+'</span>';
     const wb=document.getElementById("scwarn");
     if(wb){ if(rl && R.roas!==null && R.roas>2.4){
       wb.innerHTML='<div class="scwarnbox">⚠ <b>Let op — ambitieus scenario.</b> Deze groei bij '+ST.vk+'% verkoopkosten vraagt een impliciete marginale ROAS van <b>'+R.roas.toFixed(1)+'×</b> op de extra omzet in '+rl+' (NL+DE). De gemeten juli-push zat op ~2,4×; bij verder opschalen daalt dat richting 1,8–2,2×. Reken de omzetgroei dus niet te hard.</div>';
     } else wb.innerHTML=''; }
-    const m25=R.om25tot?R.w25/R.om25tot*100:0;
-    let cards='<div class="fcards">'
-      +'<div class="fcard hl"><div class="l">Jaaromzet '+R.Y+'</div><div class="v">'+eur(R.jaaromzet)+'</div>'+chg(R.jaaromzet,R.om25tot,R.y0)+'</div>'
-      +'<div class="fcard hl"><div class="l">Jaarwinst '+R.Y+qtip("Winst = Metorik-winst (omzet − advertenties − inkoop, verzending, transactie- en extra kosten − operationele kosten): vóór personeelskosten en overige overhead. Afgesloten maanden zijn werkelijk; de rest is prognose. MP herstart telt er bovenop als het weer aangaat.")+'</div><div class="v">'+eur(R.jaarwinst)+'</div>'+chg(R.jaarwinst,R.w25,R.y0)+'</div>'
-      +'<div class="fcard"><div class="l">Marge '+R.Y+'</div><div class="v">'+R.marge.toFixed(1)+'%</div><div class="s">'+R.y0+': '+m25.toFixed(1).replace(".",",")+'%</div></div>'
-      +(rl?'<div class="fcard"><div class="l">Prognose '+rl+' omzet</div><div class="v">'+eur(R.projOm)+'</div><div class="s">winst '+eur(R.projWinst)+'</div></div>'
-          :'<div class="fcard"><div class="l">Werkelijke winst</div><div class="v">'+eur(R.actWinst)+'</div><div class="s">hele jaar afgesloten</div></div>')
+    const marge=V.omzet?V.winst/V.omzet*100:0, m25=V.om25?V.w25/V.om25*100:0;
+    const seg='<div class="fseg" id="scshop" style="margin-left:auto">'+["ALL"].concat(PICK).map(s=>'<button data-s="'+s+'" class="'+(s===SEL?"on":"")+'">'+(s==="ALL"?"Alle":s)+'</button>').join("")+'</div>';
+    const cards='<div class="fcards">'
+      +'<div class="fcard hl"><div class="l">Jaaromzet '+R.Y+tag+'</div><div class="v">'+eur(V.omzet)+'</div>'+chg(V.omzet,V.om25,R.y0)+'</div>'
+      +'<div class="fcard hl"><div class="l">Jaarwinst '+R.Y+tag+qtip("Winst = Metorik-winst (omzet − advertenties − inkoop, verzending, transactie- en extra kosten − operationele kosten): vóór personeelskosten en overige overhead. Afgesloten maanden zijn werkelijk; de rest is prognose. MP herstart telt er bovenop als het weer aangaat.")+'</div><div class="v">'+eur(V.winst)+'</div>'+chg(V.winst,V.w25,R.y0)+'</div>'
+      +'<div class="fcard"><div class="l">Marge '+R.Y+tag+'</div><div class="v">'+marge.toFixed(1)+'%</div><div class="s">'+(V.om25?R.y0+': '+m25.toFixed(1).replace(".",",")+'%':'&nbsp;')+'</div></div>'
+      +(rl?'<div class="fcard"><div class="l">Prognose '+rl+' omzet'+tag+'</div><div class="v">'+eur(V.proj)+'</div><div class="s">winst '+eur(V.projW)+'</div></div>'
+          :'<div class="fcard"><div class="l">Werkelijke winst'+tag+'</div><div class="v">'+eur(V.actW)+'</div><div class="s">hele jaar afgesloten</div></div>')
       +'</div>';
-    const NAMES={NL:"NL",DE:"DE",FR:"FR",EU:"EU (Ronada.eu)",MP:"MP"};
-    const shopRows=SHOPS.filter(s=>R.per[s].omzet||R.per[s].om25).map(s=>{ const p=R.per[s];
-      return '<tr class="'+(s==="NL"?"us":"")+'"><td><b>'+NAMES[s]+'</b></td><td>'+eur(p.omzet)+'</td><td>'+chg(p.omzet,p.om25,R.y0).replace(/<span class="chg /,'<span style="font-size:11px;font-weight:700" class="').replace(" vs "+R.y0,"")+'</td><td>'+eur(p.act)+'</td>'+(rl?'<td>'+eur(p.proj)+'</td>':'')+'</tr>'; }).join("");
-    const actTot=SHOPS.reduce((a,s)=>a+R.per[s].act,0);
-    const stbl='<div class="fpanel"><div class="hd"><div class="fph">Per shop — '+R.Y+qtip("Omzet = werkelijk "+act+" (live uit Metorik)"+(rl?" + prognose "+rl+" op je aannames":"")+". De lopende maand telt als prognose, maar nooit lager dan wat er al binnen is. EU (Ronada.eu) loopt in de prognose door op de laatste afgesloten maand. MP staat op €0 sinds feb 2026.")+'</div></div>'
+    const shopRows=SHOPS.filter(s=>R.per[s].omzet||R.per[s].om25).map(s=>{ const p=R.per[s]; const click=PICK.includes(s);
+      const on = SEL==="ALL" ? s==="NL" : s===SEL;
+      return '<tr class="'+(on?"us":"")+'"'+(click?' data-s="'+s+'" style="cursor:pointer" title="Toon '+NAMES[s]+' los"':'')+'><td><b>'+NAMES[s]+'</b></td><td>'+eur(p.omzet)+'</td><td>'+chg(p.omzet,p.om25,R.y0).replace(/<span class="chg /,'<span style="font-size:11px;font-weight:700" class="').replace(" vs "+R.y0,"")+'</td><td>'+eur(p.act)+'</td>'+(rl?'<td>'+eur(p.proj)+'</td>':'')+'</tr>'; }).join("");
+    const T=R.tot;
+    const stbl='<div class="fpanel"><div class="hd"><div class="fph">Per shop — '+R.Y+qtip("Omzet = werkelijk "+act+" (live uit Metorik)"+(rl?" + prognose "+rl+" op je aannames":"")+". De lopende maand telt als prognose, maar nooit lager dan wat er al binnen is. EU (Ronada.eu) loopt in de prognose door op de laatste afgesloten maand. MP staat op €0 sinds feb 2026. Klik op een land om het los te bekijken.")+'</div></div>'
       +'<table><thead><tr><th>Shop</th><th>Jaaromzet '+R.Y+'</th><th>vs '+R.y0+'</th><th>Werkelijk '+act+'</th>'+(rl?'<th>Prognose '+rl+'</th>':'')+'</tr></thead><tbody>'+shopRows+'</tbody>'
-      +'<tfoot><tr><td>Totaal</td><td>'+eur(R.jaaromzet)+'</td><td>'+chg(R.jaaromzet,R.om25tot,R.y0)+'</td><td>'+eur(actTot)+'</td>'+(rl?'<td>'+eur(R.projOm)+'</td>':'')+'</tr></tfoot></table></div>';
-    const chartp='<div class="fpanel"><div class="hd"><div class="fph">Maandomzet '+R.y0+' vs '+R.Y+' (alle shops)'+qtip(R.Y+" "+act+" werkelijk"+(rl?", "+rl+" geprojecteerd (gestippeld)":"")+".")+'</div></div><div style="padding:12px 16px"><div class="scchartbox"><canvas id="scchart"></canvas></div></div></div>';
-    out.innerHTML=cards+stbl+chartp;
-    drawChart(R);
+      +'<tfoot><tr'+(SEL!=="ALL"?' data-s="ALL" style="cursor:pointer" title="Toon alle shops"':'')+'><td>Totaal</td><td>'+eur(T.omzet)+'</td><td>'+chg(T.omzet,T.om25,R.y0)+'</td><td>'+eur(T.act)+'</td>'+(rl?'<td>'+eur(T.proj)+'</td>':'')+'</tr></tfoot></table></div>';
+    const chartp='<div class="fpanel"><div class="hd"><div class="fph">Maandomzet '+R.y0+' vs '+R.Y+' ('+(SEL==="ALL"?"alle shops":NAMES[SEL])+')'+qtip(R.Y+" "+act+" werkelijk"+(rl?", "+rl+" geprojecteerd (gestippeld)":"")+". Kies boven de kaarten een land om het los te bekijken.")+'</div></div><div style="padding:12px 16px"><div class="scchartbox"><canvas id="scchart"></canvas></div></div></div>';
+    out.innerHTML='<div style="display:flex;align-items:center;gap:10px;margin:0 0 12px"><span class="flbl">Land</span>'+seg.replace(' style="margin-left:auto"','')+'</div>'+cards+stbl+chartp;
+    drawChart(R,V);
   }
-  function drawChart(R){
+  function drawChart(R,V){
     if(typeof Chart==="undefined")return; const ctx=document.getElementById("scchart"); if(!ctx)return;
     if(scChart)scChart.destroy();
-    const split=R.tot2026.map((v,i)=>i<=R.L?v:null), proj=R.tot2026.map((v,i)=>i>=R.L&&R.L<11?v:null);
+    const split=V.m26.map((v,i)=>i<=R.L?v:null), proj=V.m26.map((v,i)=>i>=R.L&&R.L<11?v:null);
     scChart=new Chart(ctx,{type:"line",data:{labels:MND,datasets:[
-      {label:String(R.y0),data:R.tot2025,borderColor:"#9aa0a6",backgroundColor:"transparent",borderWidth:1.8,tension:.25,pointRadius:2},
+      {label:String(R.y0),data:V.m25,borderColor:"#9aa0a6",backgroundColor:"transparent",borderWidth:1.8,tension:.25,pointRadius:2},
       {label:R.Y+" werkelijk",data:split,borderColor:"#01B52D",backgroundColor:"rgba(1,181,45,.10)",borderWidth:2.6,tension:.25,pointRadius:3,fill:true},
       {label:R.Y+" prognose",data:proj,borderColor:"#01B52D",borderDash:[5,4],backgroundColor:"transparent",borderWidth:2.4,tension:.25,pointRadius:3},
     ]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
       plugins:{legend:{position:"top",labels:{boxWidth:12,font:{size:11}}},tooltip:{callbacks:{label:c=>c.dataset.label+": "+(c.parsed.y==null?"—":eur(c.parsed.y))}}},
-      scales:{y:{beginAtZero:true,ticks:{callback:v=>"€"+Math.round(v/1000)+"k"}}}}});
+      scales:{y:{beginAtZero:true,ticks:{callback:v=>"€"+(Math.abs(v)>=1000?Math.round(v/1000)+"k":Math.round(v))}}}}});
   }
   function syncInputs(){ document.getElementById("sc_gnl").value=ST.gnl; document.getElementById("sc_gde").value=ST.gde; document.getElementById("sc_fr").value=ST.fr; document.getElementById("sc_vk").value=ST.vk; document.getElementById("sc_mnl").value=ST.mnl; document.getElementById("sc_mde").value=ST.mde; document.getElementById("sc_mfr").value=ST.mfr; }
   window.__scenarioInit=function(){
@@ -3602,6 +3607,8 @@ window.__kernLoad=function(){
     [["sc_gnl","gnl"],["sc_gde","gde"],["sc_fr","fr"],["sc_vk","vk"],["sc_mnl","mnl"],["sc_mde","mde"],["sc_mfr","mfr"]].forEach(([id,key])=>{
       document.getElementById(id).addEventListener("input",e=>{const v=parseFloat(e.target.value); if(isFinite(v)){ST[key]=v; [...document.querySelectorAll("#scpreset button")].forEach(x=>x.classList.remove("on")); render();}});
     });
+    const out=document.getElementById("scout");
+    if(out) out.addEventListener("click",e=>{ const t=e.target.closest("[data-s]"); if(!t||!out.contains(t))return; const s=t.dataset.s; if(s===SEL)return; SEL=s; try{localStorage.setItem("scSel",s);}catch(err){} render(); });
     render();
   };
 })();
