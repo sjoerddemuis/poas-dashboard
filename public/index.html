@@ -3518,8 +3518,9 @@ window.__kernLoad=function(){
   const NAMES={NL:"NL",DE:"DE",FR:"FR",EU:"EU (Ronada.eu)",MP:"MP"};
   const REF={NL:2.0,DE:3.2,FR:2.0,EU:2.0}, OPC={NL:13500,DE:7900,FR:300,EU:0};
   const PRESETS={voorzichtig:{gnl:18,gde:28,fr:5000},basis:{gnl:28,gde:38,fr:7000},optimistisch:{gnl:38,gde:48,fr:9000}};
-  let scInit=false, scChart=null, waitT=null, SEL="ALL";
+  let scInit=false, scChart=null, waitT=null, SEL="ALL", MET="omzet";
   try{ const s=localStorage.getItem("scSel"); if(s&&(s==="ALL"||PICK.includes(s)))SEL=s; }catch(e){}
+  try{ const mm=localStorage.getItem("scMet"); if(mm==="omzet"||mm==="winst")MET=mm; }catch(e){}
   let ST={gnl:28,gde:38,fr:7000,vk:30,mnl:60.9,mde:62.1,mfr:59.1};
   const eur=n=>"€ "+Math.round(n).toLocaleString("nl-NL");
   function period(){ const n=new Date(); const jan=n.getMonth()===0; return { Y: jan?n.getFullYear()-1:n.getFullYear(), L: jan?11:n.getMonth()-1 }; } // L = laatste afgesloten maand
@@ -3534,25 +3535,26 @@ window.__kernLoad=function(){
     const VARM={NL:ST.mnl,DE:ST.mde,FR:ST.mfr,EU:ST.mfr};
     const per={}; let projNLDE=0, proj25NLDE=0, adProj=0, ad25=0;
     SHOPS.forEach(s=>{
-      let act=0, pr=0, om25=0, aw=0, pw=0, w25=0; const m25=[], m26=[];
+      let act=0, pr=0, om25=0, aw=0, pw=0, w25=0; const m25=[], m26=[], p25=[], p26=[];
       for(let m=0;m<12;m++){
-        const v25=net(s,y0,m); om25+=v25; w25+=prof(s,y0,m); m25.push(v25);
-        let v;
-        if(m<=L){ v=net(s,Y,m); act+=v; aw+=prof(s,Y,m); }
+        const v25=net(s,y0,m), q25=prof(s,y0,m); om25+=v25; w25+=q25; m25.push(v25); p25.push(q25);
+        let v, q=0;
+        if(m<=L){ v=net(s,Y,m); q=prof(s,Y,m); act+=v; aw+=q; }
         else{
           const sofar=net(s,Y,m);
           const p = s==="NL"?v25*(1+ST.gnl/100) : s==="DE"?v25*(1+ST.gde/100) : s==="FR"?ST.fr : s==="EU"?net(s,Y,L) : 0;
           v=Math.max(p,sofar); pr+=v;
-          if(s!=="MP") pw+=v*((VARM[s]-REF[s]-ST.vk)/100);
+          if(s!=="MP"){ q=v*((VARM[s]-REF[s]-ST.vk)/100); pw+=q; }
           if(s==="NL"||s==="DE"){ projNLDE+=v; proj25NLDE+=v25; adProj+=ST.vk/100*v-OPC[s]; ad25+=ST.vk/100*v25-OPC[s]; }
         }
-        m26.push(v);
+        m26.push(v); p26.push(q);
       }
-      per[s]={omzet:act+pr, act, proj:pr, om25, winst:aw+pw, actW:aw, projW:pw, w25, m25, m26};
+      per[s]={omzet:act+pr, act, proj:pr, om25, winst:aw+pw, actW:aw, projW:pw, w25, m25, m26, p25, p26};
     });
     const sum=k=>SHOPS.reduce((a,s)=>a+per[s][k],0);
     const tot={omzet:sum("omzet"),act:sum("act"),proj:sum("proj"),om25:sum("om25"),winst:sum("winst"),actW:sum("actW"),projW:sum("projW"),w25:sum("w25"),
-      m25:MND.map((_,m)=>SHOPS.reduce((a,s)=>a+per[s].m25[m],0)), m26:MND.map((_,m)=>SHOPS.reduce((a,s)=>a+per[s].m26[m],0))};
+      m25:MND.map((_,m)=>SHOPS.reduce((a,s)=>a+per[s].m25[m],0)), m26:MND.map((_,m)=>SHOPS.reduce((a,s)=>a+per[s].m26[m],0)),
+      p25:MND.map((_,m)=>SHOPS.reduce((a,s)=>a+per[s].p25[m],0)), p26:MND.map((_,m)=>SHOPS.reduce((a,s)=>a+per[s].p26[m],0))};
     const dOm=projNLDE-proj25NLDE, dAd=adProj-ad25;
     return {Y,L,y0,per,tot,roas:dAd>0?dOm/dAd:null};
   }
@@ -3561,6 +3563,7 @@ window.__kernLoad=function(){
     if(!data()){ out.innerHTML='<div class="knloading">Metorik-cijfers laden…</div>'; clearTimeout(waitT); waitT=setTimeout(render,800); return; }
     const R=calc(), rl=rangeLbl(R.L), act="jan–"+MND[R.L];
     const V = SEL==="ALL" ? R.tot : R.per[SEL];
+    const K = MET==="winst" ? {tot:"winst",prev:"w25",act:"actW",proj:"projW"} : {tot:"omzet",prev:"om25",act:"act",proj:"proj"};
     const tag = SEL==="ALL" ? "" : ' <span style="color:var(--mute);font-weight:600">· '+NAMES[SEL]+'</span>';
     const wb=document.getElementById("scwarn");
     if(wb){ if(rl && R.roas!==null && R.roas>2.4){
@@ -3577,21 +3580,22 @@ window.__kernLoad=function(){
       +'</div>';
     const shopRows=SHOPS.filter(s=>R.per[s].omzet||R.per[s].om25).map(s=>{ const p=R.per[s]; const click=PICK.includes(s);
       const on = SEL==="ALL" ? s==="NL" : s===SEL;
-      return '<tr class="'+(on?"us":"")+'"'+(click?' data-s="'+s+'" style="cursor:pointer" title="Toon '+NAMES[s]+' los"':'')+'><td><b>'+NAMES[s]+'</b></td><td>'+eur(p.omzet)+'</td><td>'+chg(p.omzet,p.om25,R.y0).replace(/<span class="chg /,'<span style="font-size:11px;font-weight:700" class="').replace(" vs "+R.y0,"")+'</td><td>'+eur(p.act)+'</td>'+(rl?'<td>'+eur(p.proj)+'</td>':'')+'</tr>'; }).join("");
+      return '<tr class="'+(on?"us":"")+'"'+(click?' data-s="'+s+'" style="cursor:pointer" title="Toon '+NAMES[s]+' los"':'')+'><td><b>'+NAMES[s]+'</b></td><td>'+eur(p[K.tot])+'</td><td>'+chg(p[K.tot],p[K.prev],R.y0).replace(/<span class="chg /,'<span style="font-size:11px;font-weight:700" class="').replace(" vs "+R.y0,"")+'</td><td>'+eur(p[K.act])+'</td>'+(rl?'<td>'+eur(p[K.proj])+'</td>':'')+'</tr>'; }).join("");
     const T=R.tot;
     const stbl='<div class="fpanel"><div class="hd"><div class="fph">Per shop — '+R.Y+qtip("Omzet = werkelijk "+act+" (live uit Metorik)"+(rl?" + prognose "+rl+" op je aannames":"")+". De lopende maand telt als prognose, maar nooit lager dan wat er al binnen is. EU (Ronada.eu) loopt in de prognose door op de laatste afgesloten maand. MP staat op €0 sinds feb 2026. Klik op een land om het los te bekijken.")+'</div></div>'
-      +'<table><thead><tr><th>Shop</th><th>Jaaromzet '+R.Y+'</th><th>vs '+R.y0+'</th><th>Werkelijk '+act+'</th>'+(rl?'<th>Prognose '+rl+'</th>':'')+'</tr></thead><tbody>'+shopRows+'</tbody>'
-      +'<tfoot><tr'+(SEL!=="ALL"?' data-s="ALL" style="cursor:pointer" title="Toon alle shops"':'')+'><td>Totaal</td><td>'+eur(T.omzet)+'</td><td>'+chg(T.omzet,T.om25,R.y0)+'</td><td>'+eur(T.act)+'</td>'+(rl?'<td>'+eur(T.proj)+'</td>':'')+'</tr></tfoot></table></div>';
-    const chartp='<div class="fpanel"><div class="hd"><div class="fph">Maandomzet '+R.y0+' vs '+R.Y+' ('+(SEL==="ALL"?"alle shops":NAMES[SEL])+')'+qtip(R.Y+" "+act+" werkelijk"+(rl?", "+rl+" geprojecteerd (gestippeld)":"")+". Kies boven de kaarten een land om het los te bekijken.")+'</div></div><div style="padding:12px 16px"><div class="scchartbox"><canvas id="scchart"></canvas></div></div></div>';
-    out.innerHTML='<div style="display:flex;align-items:center;gap:10px;margin:0 0 12px"><span class="flbl">Land</span>'+seg.replace(' style="margin-left:auto"','')+'</div>'+cards+stbl+chartp;
+      +'<table><thead><tr><th>Shop</th><th>'+(MET==="winst"?"Jaarwinst ":"Jaaromzet ")+R.Y+'</th><th>vs '+R.y0+'</th><th>Werkelijk '+act+'</th>'+(rl?'<th>Prognose '+rl+'</th>':'')+'</tr></thead><tbody>'+shopRows+'</tbody>'
+      +'<tfoot><tr'+(SEL!=="ALL"?' data-s="ALL" style="cursor:pointer" title="Toon alle shops"':'')+'><td>Totaal</td><td>'+eur(T[K.tot])+'</td><td>'+chg(T[K.tot],T[K.prev],R.y0)+'</td><td>'+eur(T[K.act])+'</td>'+(rl?'<td>'+eur(T[K.proj])+'</td>':'')+'</tr></tfoot></table></div>';
+    const chartp='<div class="fpanel"><div class="hd"><div class="fph">'+(MET==="winst"?"Maandwinst ":"Maandomzet ")+R.y0+' vs '+R.Y+' ('+(SEL==="ALL"?"alle shops":NAMES[SEL])+')'+qtip(R.Y+" "+act+" werkelijk"+(rl?", "+rl+" geprojecteerd (gestippeld)":"")+". Kies boven de kaarten een land om het los te bekijken. Winst = Metorik-winst; in de prognosemaanden omzet × (variabele marge − refunds/kortingen% − verkoopkosten%).")+'</div></div><div style="padding:12px 16px"><div class="scchartbox"><canvas id="scchart"></canvas></div></div></div>';
+    out.innerHTML='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px"><span class="flbl">Land</span>'+seg.replace(' style="margin-left:auto"','')+'<span class="flbl" style="margin-left:14px">Toon</span><div class="fseg" id="scmet">'+["omzet","winst"].map(k=>'<button data-m="'+k+'" class="'+(k===MET?"on":"")+'">'+(k==="omzet"?"Omzet":"Winst")+'</button>').join("")+'</div></div>'+cards+stbl+chartp;
     drawChart(R,V);
   }
   function drawChart(R,V){
     if(typeof Chart==="undefined")return; const ctx=document.getElementById("scchart"); if(!ctx)return;
     if(scChart)scChart.destroy();
-    const split=V.m26.map((v,i)=>i<=R.L?v:null), proj=V.m26.map((v,i)=>i>=R.L&&R.L<11?v:null);
+    const A25=MET==="winst"?V.p25:V.m25, A26=MET==="winst"?V.p26:V.m26;
+    const split=A26.map((v,i)=>i<=R.L?v:null), proj=A26.map((v,i)=>i>=R.L&&R.L<11?v:null);
     scChart=new Chart(ctx,{type:"line",data:{labels:MND,datasets:[
-      {label:String(R.y0),data:V.m25,borderColor:"#9aa0a6",backgroundColor:"transparent",borderWidth:1.8,tension:.25,pointRadius:2},
+      {label:String(R.y0),data:A25,borderColor:"#9aa0a6",backgroundColor:"transparent",borderWidth:1.8,tension:.25,pointRadius:2},
       {label:R.Y+" werkelijk",data:split,borderColor:"#01B52D",backgroundColor:"rgba(1,181,45,.10)",borderWidth:2.6,tension:.25,pointRadius:3,fill:true},
       {label:R.Y+" prognose",data:proj,borderColor:"#01B52D",borderDash:[5,4],backgroundColor:"transparent",borderWidth:2.4,tension:.25,pointRadius:3},
     ]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},
@@ -3608,7 +3612,7 @@ window.__kernLoad=function(){
       document.getElementById(id).addEventListener("input",e=>{const v=parseFloat(e.target.value); if(isFinite(v)){ST[key]=v; [...document.querySelectorAll("#scpreset button")].forEach(x=>x.classList.remove("on")); render();}});
     });
     const out=document.getElementById("scout");
-    if(out) out.addEventListener("click",e=>{ const t=e.target.closest("[data-s]"); if(!t||!out.contains(t))return; const s=t.dataset.s; if(s===SEL)return; SEL=s; try{localStorage.setItem("scSel",s);}catch(err){} render(); });
+    if(out) out.addEventListener("click",e=>{ const mb=e.target.closest("[data-m]"); if(mb&&out.contains(mb)){ const mm=mb.dataset.m; if(mm!==MET){ MET=mm; try{localStorage.setItem("scMet",mm);}catch(err){} render(); } return; } const t=e.target.closest("[data-s]"); if(!t||!out.contains(t))return; const s=t.dataset.s; if(s===SEL)return; SEL=s; try{localStorage.setItem("scSel",s);}catch(err){} render(); });
     render();
   };
 })();
