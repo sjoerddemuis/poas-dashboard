@@ -2921,6 +2921,8 @@ window.__kostenLoad=function(){
 "use strict";
 let KM=null, knInited=false, knLand="total", knGran="month", knDow="all", knFrom="", knTo="", knChart=null, knCompare=false, KMprev=null;
 const chartOn={ margin:true }, pctMode={};
+let knCmp="none"; try{ const s=localStorage.getItem("knCmp"); if(["prev","week","month","year"].includes(s)){ knCmp=s; knCompare=true; } }catch(e){}
+const CMPL={prev:"vorige periode",week:"vorige week",month:"vorige maand",year:"vorig jaar"};
 const kesc=s=>String(s==null?"":s).replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
 const KMAB=["","jan","feb","mrt","apr","mei","jun","jul","aug","sep","okt","nov","dec"];
 const knToday=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
@@ -2953,6 +2955,35 @@ function fmtU(v,unit){
   if(unit==="ratio")return v.toLocaleString("nl-NL",{minimumFractionDigits:2,maximumFractionDigits:2});
   if(unit==="eur"){ const dec=Math.abs(v)<100?2:0; return "€"+v.toLocaleString("nl-NL",{minimumFractionDigits:dec,maximumFractionDigits:dec}); }
   return Math.round(v).toLocaleString("nl-NL");
+}
+function deltaHtml(m,v,u,pagg){
+  if(!pagg) return "";
+  const pv=mVal(m,pagg);
+  const st='font-size:11.5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+  if(v==null||pv==null||!isFinite(v)||!isFinite(pv)) return '<div class="kndelta" style="'+st+';color:var(--mute)">— geen vergelijking</div>';
+  let txt, d;
+  if(u==="pct"){ d=v-pv; txt=(d>=0?"▲ ":"▼ ")+Math.abs(d).toLocaleString("nl-NL",{maximumFractionDigits:1})+" pp"; }
+  else { if(!pv) return '<div class="kndelta" style="'+st+';color:var(--mute)">was '+fmtU(pv,u)+'</div>'; d=(v-pv)/Math.abs(pv)*100; txt=(d>=0?"▲ ":"▼ ")+Math.abs(d).toLocaleString("nl-NL",{maximumFractionDigits:1})+"%"; }
+  const good = Math.abs(d)<0.05 ? null : ((d>0) !== !!m.cost);
+  const col = good===null?"var(--mute)":(good?"#0a8f2c":"#d43c3c");
+  return '<div class="kndelta" style="'+st+';font-weight:700;color:'+col+'" title="'+kesc(CMPL[knCmp]||"")+': '+kesc(fmtU(pv,u))+'">'+txt+' <span style="font-weight:500;color:var(--mute)">was '+fmtU(pv,u)+'</span></div>';
+}
+function shiftD(ds,mode){
+  const d=new Date(ds+"T00:00:00");
+  const lastOf=(y,mo)=>new Date(y,mo+1,0).getDate();
+  const wasLast=d.getDate()===lastOf(d.getFullYear(),d.getMonth());
+  if(mode==="week"){ d.setDate(d.getDate()-7); }
+  else if(mode==="month"||mode==="year"){
+    const day=d.getDate(); let y=d.getFullYear(), mo=d.getMonth();
+    if(mode==="month"){ mo-=1; if(mo<0){ mo=11; y-=1; } } else { y-=1; }
+    const L=lastOf(y,mo); d.setFullYear(y,mo,wasLast?L:Math.min(day,L));
+  }
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function cmpBar(){
+  const opts=[["none","Geen"],["prev","Vorige periode"],["week","Vorige week"],["month","Vorige maand"],["year","Vorig jaar"]];
+  return '<div class="kncmpbar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px"><span style="font-size:12px;color:var(--mute);font-weight:600">Vergelijk met</span><div class="knseg" id="kncmpseg">'+opts.map(o=>'<button data-c="'+o[0]+'" class="'+(knCmp===o[0]?"on":"")+'">'+o[1]+'</button>').join("")+'</div>'
+    +(knCompare?(KMprev&&!KMprev.error?'<span style="font-size:11.5px;color:var(--mute)">'+kesc(KMprev.start)+' t/m '+kesc(KMprev.end)+'</span>':'<span style="font-size:11.5px;color:var(--mute)">laden…</span>'):'')+'</div>';
 }
 function aggregate(rows){
   const a={net:0,orders:0,items:0,product:0,shipping:0,transaction:0,extra:0,advertising:0,operational:0,newOrders:0,sessions:0};
@@ -3014,7 +3045,7 @@ function drawChart(bks){
     let prows=rowsFor(knLand,KMprev); if(knDow!=="all")prows=prows.filter(r=>new Date(r.d+"T00:00:00").getDay()===+knDow);
     const pbks=buckets(prows);
     active.forEach(m=>{ const u=mUnit(m); datasets.push({
-      label:m.label+" (vorige periode)",
+      label:m.label+" ("+(CMPL[knCmp]||"vorige periode")+")",
       data:bks.map((b,i)=>{ const pb=pbks[i]; if(!pb)return null; const v=mVal(m,pb.agg); return v==null?null:Math.round(v*100)/100; }),
       borderColor:m.color+"80", backgroundColor:"transparent", yAxisID:"y_"+u, _m:m,
       borderDash:[5,4], tension:.25, pointRadius:0, borderWidth:1.6, spanGaps:true, fill:false,
@@ -3037,6 +3068,7 @@ function render(){
   if(!KM){ c.innerHTML='<div class="knloading">Kerncijfers laden…</div>'; return; }
   if(KM.error){ c.innerHTML='<div class="knerr">'+kesc(KM.error)+'</div>'; return; }
   let rows=rowsFor(knLand); if(knDow!=="all")rows=rows.filter(r=>new Date(r.d+"T00:00:00").getDay()===+knDow); const agg=aggregate(rows), bks=buckets(rows);
+  let pagg=null; if(knCompare&&KMprev&&!KMprev.error&&KMprev.shops){ let prw=rowsFor(knLand,KMprev); if(knDow!=="all")prw=prw.filter(r=>new Date(r.d+"T00:00:00").getDay()===+knDow); pagg=aggregate(prw); }
   const capped = knLand==="total" ? ["NL","DE","FR","EU"].some(k=>KM.shops[k]&&KM.shops[k].newCapped) : (KM.shops[knLand]&&KM.shops[knLand].newCapped);
   const cards=KMET.map(m=>{
     const u=mUnit(m), v=mVal(m,agg);
@@ -3044,14 +3076,14 @@ function render(){
     return '<div class="kncard'+(chartOn[m.id]?' on':'')+'" data-m="'+m.id+'">'
       +'<span class="kndot" style="'+(chartOn[m.id]?'background:'+m.color+';border-color:'+m.color:'')+'"></span>'
       +'<div class="knname">'+m.label+'</div>'
-      +'<div class="knval" style="'+(chartOn[m.id]?'color:'+m.color:'')+'">'+fmtU(v,u)+'</div>'
+      +'<div class="knval" style="'+(chartOn[m.id]?'color:'+m.color:'')+'">'+fmtU(v,u)+'</div>'+deltaHtml(m,v,u,pagg)
       +tog+'</div>';
   }).join("");
   const anyOn=KMET.some(m=>chartOn[m.id]);
   c.innerHTML=(capped?'<div class="knwarn">Let op: er zijn heel veel nieuwe klanten in deze periode; de returning-berekening is afgetopt en kan licht afwijken. Kies eventueel een kortere periode.</div>':'')
-    +'<div class="kncards">'+cards+'</div>'
+    +cmpBar()+'<div class="kncards">'+cards+'</div>'
     +'<div class="knchartwrap"><div class="kncharthd">Grafiek — '+kesc(landName())+''+qtip('Per '+granWord()+' · klik kerncijfers hierboven aan/uit om te vergelijken')+'</div>'
-    +(anyOn?('<div class="kncmp" style="margin-bottom:10px"><button class="kncmpbtn" style="border:1.5px solid var(--line);border-radius:8px;background:'+(knCompare?'var(--green)':'var(--card)')+';color:'+(knCompare?'#fff':'var(--mute)')+';font-size:12px;font-weight:600;padding:6px 12px;cursor:pointer">'+(knCompare?'✓ ':'')+'Vorige periode vergelijken</button>'+(knCompare&&KMprev?'<span style="font-size:11.5px;color:var(--mute);margin-left:10px">vorige periode: '+kesc(KMprev.start)+' t/m '+kesc(KMprev.end)+' (gestippeld)</span>':'')+'</div><div class="knchartbox"><canvas id="knchart"></canvas></div>'):'<div class="knempty">Klik hierboven op één of meer kerncijfers om ze in de grafiek te zetten.</div>')
+    +(anyOn?((knCompare&&KMprev&&!KMprev.error?'<div style="font-size:11.5px;color:var(--mute);margin-bottom:8px">Gestippeld: '+kesc(CMPL[knCmp]||'')+' ('+kesc(KMprev.start)+' t/m '+kesc(KMprev.end)+')</div>':'')+'<div class="knchartbox"><canvas id="knchart"></canvas></div>'):'<div class="knempty">Klik hierboven op één of meer kerncijfers om ze in de grafiek te zetten.</div>')
     +'</div>';
   setUpd();
   if(anyOn)drawChart(bks);
@@ -3079,7 +3111,8 @@ function prevRangeOf(from,to){
 }
 async function fetchPrev(){
   if(!KM||!KM.start){ render(); return; }
-  const pr=prevRangeOf(KM.start,KM.end);
+  const pr = knCmp==="prev"||knCmp==="none" ? prevRangeOf(KM.start,KM.end) : {from:shiftD(KM.start,knCmp), to:shiftD(KM.end,knCmp)};
+  KMprev=null;
   try{ const r=await fetch("/api/data?view=metrics&start="+encodeURIComponent(pr.from)+"&end="+encodeURIComponent(pr.to),{cache:"no-store"}); const d=await r.json(); if(r.ok)KMprev=d; }catch(e){}
   render();
 }
@@ -3107,6 +3140,8 @@ window.__kernLoad=function(){
     document.getElementById("kncontent").addEventListener("click",e=>{
       const tog=e.target.closest(".kntog");
       if(tog){ e.stopPropagation(); pctMode[tog.dataset.tog]=!(pctMode[tog.dataset.tog]===false)?false:true; render(); return; }
+      const cb=e.target.closest("#kncmpseg button");
+      if(cb){ const v=cb.dataset.c; if(v!==knCmp){ knCmp=v; knCompare=v!=="none"; KMprev=null; try{localStorage.setItem("knCmp",v);}catch(err){} if(knCompare) fetchPrev(); else render(); } return; }
       const cmp=e.target.closest(".kncmpbtn");
       if(cmp){ knCompare=!knCompare; if(knCompare && !KMprev){ fetchPrev(); } else { render(); } return; }
       const card=e.target.closest(".kncard"); if(!card)return;
